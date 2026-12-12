@@ -135,18 +135,33 @@
  * which is floorplan.py's rotate_percent_point() -- the normative definition,
  * tested there, and the reason one transform on one element is sufficient.
  *
+ * CONTROLS, by what the entity is. A row is the entity's name, what it is
+ * doing, and only the controls the entity itself says it supports:
+ *   light         On/Off; a brightness slider when it dims, warm-to-cool
+ *                 when it has colour temperature, six colour swatches when it
+ *                 does colour (a Hue bulb, or a Hue room, which is a light)
+ *   media_player  Power; volume down / mute / up; play-pause; the input
+ *                 list (a TV's HDMI ports and apps) -- each only when
+ *                 supported_features says so
+ *   scene         Activate (a Hue scene is a scene)
+ *   switch, fan, remote, ...   On/Off       cover  Open/Stop/Close
+ *   lock          Lock/Unlock               climate  - setpoint +
+ * Sliders call Home Assistant when they are let go, not while dragged, and
+ * a state update never moves a slider out from under a finger still on it.
+ *
  * Nothing in here keeps its own copy of entity state: every reading and every
  * toggle position is read out of the `hass` object handed in by the frontend,
  * and every write goes through hass.callService, so the card shows what Home
  * Assistant actually believes rather than what it last asked for.
  */
 
-const ROOM_PLAN_VERSION = "1.2.0";
+const ROOM_PLAN_VERSION = "1.3.0";
 
-// Domains whose single meaningful action is "flip it".
+// Domains whose single meaningful action is "flip it". A light is flipped
+// too, but gets its own row (see LIGHT below) for brightness and colour.
 const TOGGLE_DOMAINS = new Set([
-  "light",
   "switch",
+  "remote",
   "fan",
   "input_boolean",
   "siren",
@@ -158,6 +173,39 @@ const TOGGLE_DOMAINS = new Set([
 const OPEN_CLOSE_DOMAINS = new Set(["cover"]);
 const LOCK_DOMAINS = new Set(["lock"]);
 const CLIMATE_DOMAINS = new Set(["climate", "water_heater"]);
+// One tap, nothing to turn back off: a Hue scene, a Home Assistant scene.
+const ACTIVATE_DOMAINS = new Set(["scene"]);
+
+// LIGHT. Which of a light's controls exist is read off the light itself, so
+// a plain on/off bulb gets a toggle and a Hue colour bulb gets brightness,
+// warm-to-cool and a few colours. Home Assistant's own colour modes:
+const DIMMABLE_MODES = new Set(["brightness", "color_temp", "hs", "xy", "rgb", "rgbw", "rgbww", "white"]);
+const COLOUR_MODES = new Set(["hs", "xy", "rgb", "rgbw", "rgbww"]);
+// The colours offered as one-tap swatches. A swatch is painted the colour the
+// light will turn, which is data, not theme -- so it is set on the element,
+// never in STYLES, whose every colour comes from the homeowner's theme.
+const LIGHT_SWATCHES = [
+  ["Red", 0],
+  ["Orange", 30],
+  ["Yellow", 52],
+  ["Green", 120],
+  ["Blue", 220],
+  ["Purple", 280],
+];
+
+// MEDIA (a TV, a receiver, a speaker). Home Assistant's MediaPlayerEntityFeature
+// bits; a control is drawn only when the player says it supports it.
+const MEDIA = {
+  PAUSE: 1,
+  VOLUME_SET: 4,
+  VOLUME_MUTE: 8,
+  TURN_ON: 128,
+  TURN_OFF: 256,
+  VOLUME_STEP: 1024,
+  SELECT_SOURCE: 2048,
+  PLAY: 16384,
+};
+const MEDIA_OFF_STATES = new Set(["off", "standby", "unavailable", "unknown"]);
 
 const UNAVAILABLE_STATES = new Set(["unavailable", "unknown"]);
 
@@ -564,9 +612,16 @@ const STYLES = `
     white-space: nowrap;
   }
   .row .value {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
     color: var(--ayvra-plan-ink-soft);
+  }
+  .row .name {
+    min-width: 45%;
   }
   .controls {
     flex: 0 0 auto;
@@ -593,6 +648,59 @@ const STYLES = `
   button.control:disabled {
     opacity: 0.45;
     cursor: default;
+  }
+  .row.rich {
+    flex-wrap: wrap;
+  }
+  /* A zero basis, so the first line never wraps the controls away from the
+     name to make room for a long status; the status truncates instead. */
+  .row.rich .name {
+    flex: 1 1 auto;
+  }
+  .row.rich .value {
+    flex: 1 1 0;
+    text-align: right;
+  }
+  .extra {
+    flex: 1 0 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.6rem;
+  }
+  .slider-field {
+    flex: 1 1 8rem;
+    min-width: 6rem;
+    display: flex;
+    flex-direction: column;
+    font-size: 0.72rem;
+    color: var(--ayvra-plan-ink-soft);
+  }
+  .slider {
+    width: 100%;
+    height: 1.8rem;
+    margin: 0;
+    accent-color: var(--ayvra-plan-accent);
+  }
+  .swatches {
+    display: flex;
+    gap: 0.3rem;
+  }
+  button.control.swatch {
+    min-width: 2.4rem;
+    width: 2.4rem;
+    padding: 0;
+    border-radius: 50%;
+  }
+  select.source {
+    height: 2.4rem;
+    max-width: 12rem;
+    padding: 0 0.5rem;
+    border: 1px solid var(--ayvra-plan-divider);
+    border-radius: 8px;
+    background: var(--ayvra-plan-surface-alt);
+    color: var(--ayvra-plan-ink);
+    font: inherit;
   }
   .setpoint {
     display: flex;
@@ -1299,7 +1407,17 @@ class AyvraRoomPlan extends HTMLElement {
     const record = { item, row, primary, secondary, value, controls, kind: "read" };
     const domain = domainOf(item.entity);
 
-    if (TOGGLE_DOMAINS.has(domain)) {
+    if (domain === "light") {
+      this._buildLight(record);
+    } else if (domain === "media_player") {
+      this._buildMedia(record);
+    } else if (ACTIVATE_DOMAINS.has(domain)) {
+      record.kind = "activate";
+      const button = this._button("Activate", () =>
+        this._call(domain, "turn_on", { entity_id: item.entity })
+      );
+      controls.appendChild(button);
+    } else if (TOGGLE_DOMAINS.has(domain)) {
       record.kind = "toggle";
       const button = document.createElement("button");
       button.className = "control";
@@ -1370,6 +1488,168 @@ class AyvraRoomPlan extends HTMLElement {
     return row;
   }
 
+  _button(text, onClick, label) {
+    const button = document.createElement("button");
+    button.className = "control";
+    button.type = "button";
+    button.textContent = text;
+    if (label) {
+      button.setAttribute("aria-label", label);
+    }
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  // A second line under the row, for controls that do not fit beside a name.
+  _extra(record) {
+    if (!record.extra) {
+      record.row.classList.add("rich");
+      record.extra = document.createElement("div");
+      record.extra.className = "extra";
+      record.row.appendChild(record.extra);
+    }
+    return record.extra;
+  }
+
+  // A slider that only calls Home Assistant when it is let go, and that the
+  // next state update does not snatch from under a finger still on it.
+  _slider(record, key, label, min, max, step, onCommit) {
+    const input = document.createElement("input");
+    input.type = "range";
+    input.className = "slider";
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    input.setAttribute("aria-label", label);
+    input.addEventListener("input", () => {
+      record.holding = key;
+    });
+    input.addEventListener("change", () => {
+      record.holding = null;
+      onCommit(Number(input.value));
+    });
+    record[key] = input;
+    // Labelled on screen, not only for a screen reader: a Hue bulb has two
+    // sliders side by side and a homeowner has to know which is which.
+    const field = document.createElement("label");
+    field.className = "slider-field";
+    const caption = document.createElement("span");
+    caption.textContent = label;
+    field.appendChild(caption);
+    field.appendChild(input);
+    return field;
+  }
+
+  _buildLight(record) {
+    const entity = record.item.entity;
+    record.kind = "light";
+    record.toggle = this._button("Toggle", () =>
+      this._call("light", "toggle", { entity_id: entity })
+    );
+    record.controls.appendChild(record.toggle);
+
+    // Built from the light as it is when the room opens; the room is opened
+    // fresh every time, so a light that gains a mode shows it next time.
+    const state = this._stateOf(entity);
+    const modes = new Set(((state && state.attributes) || {}).supported_color_modes || []);
+    const attributes = (state && state.attributes) || {};
+    if ([...modes].some((mode) => DIMMABLE_MODES.has(mode))) {
+      this._extra(record).appendChild(
+        this._slider(record, "brightness", "Brightness", 1, 100, 1, (value) =>
+          this._call("light", "turn_on", { entity_id: entity, brightness_pct: value })
+        )
+      );
+    }
+    if (modes.has("color_temp")) {
+      const min = Number(attributes.min_color_temp_kelvin) || 2000;
+      const max = Number(attributes.max_color_temp_kelvin) || 6500;
+      this._extra(record).appendChild(
+        this._slider(record, "warmth", "Warm to cool", min, max, 50, (value) =>
+          this._call("light", "turn_on", { entity_id: entity, color_temp_kelvin: value })
+        )
+      );
+    }
+    if ([...modes].some((mode) => COLOUR_MODES.has(mode))) {
+      const swatches = document.createElement("div");
+      swatches.className = "swatches";
+      LIGHT_SWATCHES.forEach(([name, hue]) => {
+        const swatch = this._button("", () =>
+          this._call("light", "turn_on", { entity_id: entity, hs_color: [hue, 100] })
+        , name);
+        swatch.classList.add("swatch");
+        swatch.style.background = `hsl(${hue}, 90%, 55%)`;
+        swatches.appendChild(swatch);
+      });
+      this._extra(record).appendChild(swatches);
+    }
+  }
+
+  _buildMedia(record) {
+    const entity = record.item.entity;
+    record.kind = "media";
+    const state = this._stateOf(entity);
+    const attributes = (state && state.attributes) || {};
+    const features = Number(attributes.supported_features) || 0;
+    const has = (bit) => (features & bit) === bit;
+    const media = (service, data) =>
+      this._call("media_player", service, Object.assign({ entity_id: entity }, data || {}));
+
+    if (has(MEDIA.TURN_ON) || has(MEDIA.TURN_OFF)) {
+      record.power = this._button("Power", () => {
+        const now = this._stateOf(entity);
+        const on = now && !MEDIA_OFF_STATES.has(now.state);
+        media(on ? "turn_off" : "turn_on");
+      }, "Power");
+      record.controls.appendChild(record.power);
+    }
+
+    const volumeStep = (direction) => {
+      if (has(MEDIA.VOLUME_STEP)) {
+        media(direction > 0 ? "volume_up" : "volume_down");
+        return;
+      }
+      const now = this._stateOf(entity);
+      const level = Number(((now && now.attributes) || {}).volume_level);
+      if (Number.isFinite(level)) {
+        const next = Math.min(1, Math.max(0, Math.round((level + direction * 0.05) * 100) / 100));
+        media("volume_set", { volume_level: next });
+      }
+    };
+    if (has(MEDIA.VOLUME_STEP) || has(MEDIA.VOLUME_SET)) {
+      const extra = this._extra(record);
+      extra.appendChild(this._button("−", () => volumeStep(-1), "Volume down"));
+      if (has(MEDIA.VOLUME_MUTE)) {
+        record.mute = this._button("Mute", () => {
+          const now = this._stateOf(entity);
+          const muted = Boolean(((now && now.attributes) || {}).is_volume_muted);
+          media("volume_mute", { is_volume_muted: !muted });
+        }, "Mute");
+        extra.appendChild(record.mute);
+      }
+      extra.appendChild(this._button("+", () => volumeStep(1), "Volume up"));
+    }
+    if (has(MEDIA.PLAY) && has(MEDIA.PAUSE)) {
+      this._extra(record).appendChild(
+        this._button("Play/Pause", () => media("media_play_pause"), "Play or pause")
+      );
+    }
+    const sources = Array.isArray(attributes.source_list) ? attributes.source_list : [];
+    if (has(MEDIA.SELECT_SOURCE) && sources.length) {
+      const select = document.createElement("select");
+      select.className = "source";
+      select.setAttribute("aria-label", "Input");
+      sources.forEach((source) => {
+        const option = document.createElement("option");
+        option.value = String(source);
+        option.textContent = String(source);
+        select.appendChild(option);
+      });
+      select.addEventListener("change", () => media("select_source", { source: select.value }));
+      record.source = select;
+      this._extra(record).appendChild(select);
+    }
+  }
+
   // -- state, read straight off hass ---------------------------------------
 
   _stateOf(entityId) {
@@ -1404,7 +1684,55 @@ class AyvraRoomPlan extends HTMLElement {
 
       const unavailable = UNAVAILABLE_STATES.has(state.state);
       this._setDisabled(record, unavailable);
-      record.row.classList.toggle("off", unavailable || !ON_STATES.has(state.state));
+      const on =
+        record.kind === "media"
+          ? !MEDIA_OFF_STATES.has(state.state)
+          : ON_STATES.has(state.state);
+      record.row.classList.toggle("off", unavailable || (!on && record.kind !== "activate"));
+
+      if (record.kind === "light") {
+        const lit = state.state === "on";
+        record.toggle.setAttribute("aria-pressed", lit ? "true" : "false");
+        record.toggle.textContent = lit ? "On" : "Off";
+        const brightness = Number(attributes.brightness);
+        const percent = lit && Number.isFinite(brightness) ? Math.max(1, Math.round(brightness / 2.55)) : null;
+        record.value.textContent = percent === null ? "" : `${percent}%`;
+        if (record.brightness && record.holding !== "brightness" && percent !== null) {
+          record.brightness.value = String(percent);
+        }
+        const kelvin = Number(attributes.color_temp_kelvin);
+        if (record.warmth && record.holding !== "warmth" && Number.isFinite(kelvin)) {
+          record.warmth.value = String(kelvin);
+        }
+        return;
+      }
+
+      if (record.kind === "media") {
+        if (record.power) {
+          record.power.setAttribute("aria-pressed", on ? "true" : "false");
+        }
+        if (record.mute) {
+          const muted = Boolean(attributes.is_volume_muted);
+          record.mute.setAttribute("aria-pressed", muted ? "true" : "false");
+          record.mute.textContent = muted ? "Muted" : "Mute";
+        }
+        if (record.source && attributes.source && record.source.value !== attributes.source) {
+          record.source.value = String(attributes.source);
+        }
+        const volume = Number(attributes.volume_level);
+        const showing = attributes.media_title || attributes.app_name || attributes.source;
+        const parts = [on ? showing || state.state : state.state];
+        if (on && Number.isFinite(volume)) {
+          parts.push(`vol ${Math.round(volume * 100)}`);
+        }
+        record.value.textContent = parts.filter(Boolean).join(" · ");
+        return;
+      }
+
+      if (record.kind === "activate") {
+        record.value.textContent = "";
+        return;
+      }
 
       if (record.kind === "climate") {
         const current = attributes.current_temperature;
@@ -1442,8 +1770,8 @@ class AyvraRoomPlan extends HTMLElement {
   }
 
   _setDisabled(record, disabled) {
-    record.controls.querySelectorAll("button.control").forEach((button) => {
-      button.disabled = disabled;
+    record.row.querySelectorAll("button.control, input, select").forEach((control) => {
+      control.disabled = disabled;
     });
   }
 

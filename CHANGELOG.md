@@ -2,6 +2,28 @@
 
 All notable changes to HA Dispatch Client will be documented in this file.
 
+## [1.13.0] - 2026-12-12
+
+### Added -- any device in any room, and real TV and light controls
+- The house sends Dispatch a list of the devices a room panel can show or
+  drive (`POST .../floorplan/entities`): lights (Hue rooms and zones marked as
+  groups), TVs and other media players, scenes, switches, covers, locks,
+  climate, and the temperature/motion/door kinds of sensor. Each entry says
+  which integration provides it, the device's make and model and its area.
+  Hidden, config and diagnostic entities are left out. It is a full snapshot,
+  sent when it changes and at least every six hours, never every poll; a 404
+  stops the list alone, never the floor plan deploys.
+- A device the estimate never listed can be put in a room: Dispatch sends it
+  as a correction under the reserved slug `added:<entity id>`, and the deploy
+  places that entity in the named room. It survives a redeploy and is dropped
+  and reported like any correction, and its device record says `via: added`.
+- Room panel rows for TVs and other media players: power, volume down / mute /
+  up, play-pause and the input list, each only when the player supports it.
+  Lights get a brightness slider, warm-to-cool and six colour swatches when
+  the light supports them, so a Hue bulb is fully controllable; a Hue room is
+  a light and gets the same row. Scenes (Hue scenes included) get an Activate
+  button. Card version 1.3.0.
+
 ## [1.12.0] - 2026-11-15
 
 ### Added -- the house's own areas, both ways

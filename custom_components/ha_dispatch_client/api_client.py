@@ -17,6 +17,7 @@ from .const import (
     API_COMPONENTS,
     API_ENHANCED_PERMISSIONS,
     API_ENHANCED_PERMISSIONS_REVOKE,
+    API_FLOORPLAN_ENTITIES,
     API_FLOORPLAN_PENDING,
     API_FLOORPLAN_REPORT,
     API_REMOTE_UI,
@@ -164,6 +165,16 @@ class EnhancedPermissionsUnavailable(Exception):
     feature answers 404 for both paths while the installation is perfectly
     healthy. Mapping that onto InstallationGoneError would re-enrol a working
     installation once a minute, forever. Asked once per run.
+    """
+
+
+class EntityCatalogUnavailable(Exception):
+    """Raised when this server does not take the house's device list.
+
+    Its own error rather than FloorplanUnavailable, although the path is under
+    /floorplan/: a server that offers deploys but predates the catalog answers
+    404 here, and that must cost the catalog alone, never the deploys. Asked
+    once per run.
     """
 
 
@@ -917,6 +928,34 @@ class HADispatchApiClient:
                 )
             await self._raise_for_status(response, installation_scoped=False)
             return await response.json()
+
+    async def report_entity_catalog(
+        self,
+        installation_id: str,
+        entities: List[Dict[str, Any]],
+        truncated: bool = False,
+        digest: Optional[str] = None,
+    ) -> None:
+        """Send the house's controllable devices (catalog.py) -- a full
+        snapshot, never a delta, so the server replaces what it had.
+
+        A 404 is EntityCatalogUnavailable (see there); anything else that is
+        not a success raises as usual.
+        """
+        url = self.server_url + API_FLOORPLAN_ENTITIES.format(
+            installation_id=installation_id
+        )
+        data: Dict[str, Any] = {"entities": list(entities), "truncated": bool(truncated)}
+        if digest:
+            data["digest"] = str(digest)
+        async with self.session.post(
+            url, json=data, headers=self._get_headers()
+        ) as response:
+            if response.status == 404:
+                raise EntityCatalogUnavailable(
+                    f"Server takes no device list at {response.url}"
+                )
+            await self._raise_for_status(response, installation_scoped=False)
 
     # --- Remote UI: the homeowner's own way in --------------------------------
     #
