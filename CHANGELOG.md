@@ -2,6 +2,28 @@
 
 All notable changes to HA Dispatch Client will be documented in this file.
 
+## [1.14.0] - 2026-12-16
+
+### Added -- automations from Dispatch, and what is waiting on the network
+- Managed automations: Dispatch's automation templates are written into the
+  house's own `automations.yaml`, so they show up in Settings -> Automations
+  and can be edited there (`GET .../automations`, `POST
+  .../automations/status`). Only with hands-off configuration (enhanced
+  permissions) on, only where `configuration.yaml` includes
+  `automations.yaml`, and only entries whose id starts `ha_dispatch_` --
+  every other automation keeps its content and its place. Each automation
+  passes a local allowlist first (time/sun/state/homeassistant triggers;
+  light, switch, media player and scene actions; no templates anywhere); one
+  that fails is refused and reported while the rest are written. The file is
+  written only when something changed, then automations are reloaded; Home
+  Assistant is never restarted.
+- Discovered devices: what Home Assistant found on the network but nobody set
+  up, and anything someone pressed Ignore on, is reported to Dispatch
+  (`POST .../discovered`) -- a full snapshot when it changes and at least
+  every six hours. Report only: nothing is set up or paired remotely.
+- A 404 on either feature means a server that predates it, asked once per
+  run, and never re-enrols the installation.
+
 ## [1.13.0] - 2026-12-12
 
 ### Added -- any device in any room, and real TV and light controls

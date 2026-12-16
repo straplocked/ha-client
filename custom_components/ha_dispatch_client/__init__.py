@@ -17,8 +17,10 @@ from .const import (
 )
 from .api_client import HADispatchApiClient
 from .coordinator import HADispatchCoordinator
+from .automations import HADispatchAutomations
 from .backups import HADispatchBackups
 from .catalog import HADispatchEntityCatalog
+from .discovery import HADispatchDiscovery
 from .floorplan import (
     HADispatchFloorplan,
     async_all_managers as async_all_floorplan_managers,
@@ -652,6 +654,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     floorplan = HADispatchFloorplan(hass, coordinator)
     coordinator.floorplan = floorplan
     coordinator.entity_catalog = HADispatchEntityCatalog(hass, coordinator)
+    # What Home Assistant found on the network but nobody set up. Report
+    # only: nothing here starts or answers a config flow.
+    coordinator.discovery = HADispatchDiscovery(hass, coordinator)
     # The installer's own room/entity corrections, read before the first poll
     # so a deploy arriving immediately already has them to lay over the new
     # manifests rather than placing everything from the estimate alone.
@@ -674,6 +679,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     enhanced_permissions = HADispatchEnhancedPermissions(hass, coordinator)
     coordinator.enhanced_permissions = enhanced_permissions
     await enhanced_permissions.async_load()
+
+    # Managed automations: Dispatch's templates, written into the house's own
+    # automations.yaml -- only under the grant, only ids ha_dispatch_*, and
+    # only what the local refusal policy lets through. Loaded first so a
+    # restart is not taken for a new version.
+    automations = HADispatchAutomations(hass, coordinator)
+    coordinator.automations = automations
+    await automations.async_load()
 
     # Fetch initial data
     await coordinator.async_config_entry_first_refresh()

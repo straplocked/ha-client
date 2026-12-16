@@ -97,6 +97,10 @@ class HADispatchCoordinator(DataUpdateCoordinator):
         # (catalog.py). Absent unless setup wires it.
         self.entity_catalog = None
 
+        # What Home Assistant discovered but nobody set up (discovery.py).
+        # Report only. Absent unless setup wires it.
+        self.discovery = None
+
         # Backup reporting. Same arrangement: absent unless setup wires it.
         self.backups = None
 
@@ -109,6 +113,11 @@ class HADispatchCoordinator(DataUpdateCoordinator):
         # turned hands-off configuration on. Same arrangement: absent unless
         # setup wires it.
         self.enhanced_permissions = None
+
+        # Managed automations: Dispatch's templates written into the house's
+        # automations.yaml under the grant (automations.py). Absent unless
+        # setup wires it.
+        self.automations = None
 
         # Component inventory. Reported on its own slow cadence rather than on
         # every metrics poll: versions change rarely, and the fleet's
@@ -191,6 +200,11 @@ class HADispatchCoordinator(DataUpdateCoordinator):
             if self.entity_catalog is not None:
                 await self.entity_catalog.async_tick()
 
+            # Discovered devices: the same rule as the device list -- sent
+            # only when the list changes (or every few hours), unable to raise.
+            if self.discovery is not None:
+                await self.discovery.async_tick()
+
             # Backups are found and reported in a background task (hashing an
             # archive can take a while), so this only decides whether one is due.
             if self.backups is not None:
@@ -206,6 +220,12 @@ class HADispatchCoordinator(DataUpdateCoordinator):
             # installer's grant is new. Same cadence, same inability to raise.
             if self.enhanced_permissions is not None:
                 await self.enhanced_permissions.async_poll()
+
+            # Managed automations: one GET; a write only when the desired
+            # version changes and the grant is on. After the grant's own poll,
+            # so the grant it checks is this cycle's. Unable to raise.
+            if self.automations is not None:
+                await self.automations.async_poll()
 
             # Return combined data for sensors
             return {

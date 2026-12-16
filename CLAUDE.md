@@ -5,7 +5,7 @@
 Home Assistant custom integration that connects to a centralized **HA Dispatch server** (Laravel 12 + Filament 4) for monitoring, metrics collection, and alert management across multiple HA instances.
 
 - **Domain:** `ha_dispatch_client`
-- **Version:** 1.13.0 (tracked in `VERSION` file and `manifest.json`)
+- **Version:** 1.14.0 (tracked in `VERSION` file and `manifest.json`)
 - **Language:** Python 3 (async-first)
 - **Framework:** Home Assistant Custom Integration (HACS-compatible, `hacs.json` at root)
 - **Dependencies:** `psutil>=5.9.0` declared; `aiohttp` and `cryptography` come with Home Assistant and hassfest forbids declaring them
@@ -38,6 +38,8 @@ custom_components/ha_dispatch_client/
 ├── floorplan.py      # HADispatchFloorplan - plan assets -> the room-first "Home 3D" dashboard
 ├── areas.py          # The house's HA areas: each entity's area for the report, and filing a plan's devices into them
 ├── catalog.py        # HADispatchEntityCatalog - the house's controllable devices, for Dispatch's room editor
+├── discovery.py      # HADispatchDiscovery - what HA discovered but nobody set up (report only)
+├── automations.py    # HADispatchAutomations - Dispatch's templates into automations.yaml (grant, refusal policy, merge by id)
 ├── www/
 │   └── ayvra-room-plan.js  # <ayvra-room-plan> - the room-first custom Lovelace card
 ├── brand/            # icon.png (256) + icon@2x.png (512): the catalog's brands check, served by HA 2026.3+
@@ -175,6 +177,33 @@ archive, `generate_signing_key.py` creates the Ed25519 keypair.
   `supported_features` bits, a light's `supported_color_modes`; a swatch is
   the one colour set inline (it is data), never in `STYLES`.
 
+- **Discovery is reported, never acted on:** `discovery.py` lists config
+  flows in progress whose `context.source` is a discovery source, plus
+  ignored config entries (`ignored: true`); a `user`/`reauth`/`reconfigure`
+  flow is never in it. `key` is `<domain>:<unique_id>` or
+  `<domain>:h:<sha1(host or name)[:12]>` -- **never the flow id**, which is
+  new on every rediscovery. Full snapshot on digest change and every 6 h.
+  Nothing here starts or answers a flow; pairing is on site.
+  `docs/technical/discovery-report.md`.
+
+- **Managed automations: the server's content is data, never code:**
+  `automations.py` writes Dispatch's rendered templates into
+  `automations.yaml`, and refuses locally first -- per automation, so valid
+  siblings still land: id `^ha_dispatch_[0-9]+$`; triggers
+  time/sun/state/homeassistant; conditions time/sun/state/and/or/not plus
+  `trigger` (beyond the contract: a two-trigger template needs it); services
+  only in light/switch/media_player/scene; `choose`/`if`/`sequence`/`delay`
+  recursed; **any `{{`, `{%` or `{#` anywhere rejects it**. Written only under
+  this client's own grant (asked once more before a no), only when
+  `configuration.yaml` has the `automation: !include automations.yaml` line
+  (scanned, never re-written), and **only entries whose id starts
+  `ha_dispatch_` are touched** -- the homeowner's keep content and order.
+  Merged by id, dumped with HA's dumper, atomic, written only when the list
+  changed, then `automation.reload`; a file with a YAML tag is refused, not
+  re-dumped (it would inline a `!secret`). The same desired version writes
+  nothing, even over a homeowner's edit (persisted across restarts).
+  `docs/technical/managed-automations.md`.
+
 - **Consent-gated remote access:** `remote_access.py` owns consent and session state, `tunnel.py` owns transport, `repairs.py` owns the dialogs. Neither enforces scope -- the server authorises every relayed request before it is queued. What the client adds is a local credential and a local refusal policy. Relayed requests run as a Home Assistant **system user** minted through `hass.auth`: read-only group for `diagnostic`, admin group for `maintenance`/`full`, and **nothing at all** for a session with no consent on record. Both users are created lazily. `scope_description` from the server is shown **verbatim** -- it is written for a homeowner on purpose. **Standing scopes** (`enhanced_permissions`, `remote_ui` -- `ACCESS_STANDING_SCOPES`) are a yes that stays on until the homeowner turns it off: the prompt says "Until you turn it off.", never the request's `duration_minutes`, and a grant of one is **never recorded as a live session** (the server relays nothing under it, and a live entry would let the tunnel mint an admin credential for it). Approving in HA is the primary answer and grants on the server exactly as the consent page does; the consent link appears only in the homeowner's own notification. Full design: `docs/technical/remote-access.md`. A `screen` session (Remote Screen) carries the frontend itself to a headless browser on the Dispatch side: its own local policy (no `/auth`, no raw socket, writes only to `/api`), the admin user, and `screen.py` swapping our token into the browser's WebSocket `auth` frame so a real credential never leaves the house.
 
 - **Onboarding is a pairing code, and the code is never kept:** the config
@@ -279,6 +308,9 @@ All under `/api/v1/installations/`:
 - `POST .../{id}/remote-ui/status` - The house reports (204)
 - `GET  .../{id}/enhanced-permissions` - Hands-off configuration on record (`granted`, `grant_id`, `method`, `granted_by`, `off_switch_url`)
 - `POST .../{id}/enhanced-permissions/revoke` - The homeowner turned it off from HA (204)
+- `POST .../{id}/discovered` - What HA discovered but nobody set up (snapshot; 204; 404 = `DiscoveryUnavailable`)
+- `GET  .../{id}/automations` - Managed automations desired state (`version`, `automations`; 404 = `AutomationsUnavailable`)
+- `POST .../{id}/automations/status` - What the house did with a version (`applied|refused|failed|unsupported`; 204)
 
 `POST .../register` also takes an optional `pairing_code` (normalised: uppercase,
 no spaces/hyphens, O->0, I/L->1). A refused code is a 422
@@ -289,8 +321,9 @@ A **404 on any `/access/` path means the server has no remote access**, not
 that this installation has vanished. It maps to `RemoteAccessUnavailable`, and
 must never map to `InstallationGoneError` -- the re-enrolment handler would
 re-register a healthy installation once a minute, forever. The same holds for
-`/remote-ui` paths (`RemoteUiUnavailable`) and `/enhanced-permissions` paths
-(`EnhancedPermissionsUnavailable`).
+`/remote-ui` paths (`RemoteUiUnavailable`), `/enhanced-permissions` paths
+(`EnhancedPermissionsUnavailable`), `/discovered` (`DiscoveryUnavailable`) and
+`/automations` paths (`AutomationsUnavailable`).
 
 ### Services (12 total)
 
@@ -362,19 +395,26 @@ enhanced permissions likewise: pairing-code normalisation (hand-written
 cases), that a refused code is a `PairingCodeError` and never a client_id
 clash, that a standing-scope prompt never quotes minutes, and that an
 installer's grant is announced once per `grant_id` -- not again after a
-restart -- and that a 404 there never re-enrols. `config_flow.py` itself is
-verified by inspection only. Home Assistant
+restart -- and that a 404 there never re-enrols. Managed automations: that
+`shell_command.*` (top-level or nested in a `choose`) and a template marker
+anywhere refuse that automation while a valid sibling is still written, that
+without the grant the file is byte-identical, that the homeowner's entries
+keep content and order (expected files hand-written), that no include line
+writes nothing, and that the same version reloads nothing; discovery: that a
+`user` flow is never reported and a key survives a new flow id.
+`config_flow.py` itself is verified by inspection only. Home Assistant
 is not installed in the dev environment; `tests/conftest.py` stubs the symbols
 the integration imports, including recording versions of
 `persistent_notification` and `issue_registry` so tests can assert on what was
-actually put in front of the customer, and Supervisor helpers that answer the
-way a Core-only install does. Add to that conftest when new HA imports appear.
+actually put in front of the customer, Supervisor helpers that answer the
+way a Core-only install does, and `homeassistant.util.yaml.dump` (PyYAML with
+HA's dumper settings). Add to that conftest when new HA imports appear.
 
 ```bash
 python3 -m pytest tests/ -q
 ```
 
-That currently prints `606 passed, 131 subtests passed`. Two standing limits on
+That currently prints `669 passed, 161 subtests passed`. Two standing limits on
 what that number means, both of which have caught people out:
 
 - **`__init__.py` is exercised by no test at all.** `voluptuous` is not

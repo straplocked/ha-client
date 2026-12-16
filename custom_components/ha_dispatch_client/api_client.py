@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from .const import (
     API_ACCESS_EXCHANGE,
     API_ACCESS_FRAMES,
+    API_AUTOMATIONS,
+    API_AUTOMATIONS_STATUS,
     API_SCREEN_DEVICES,
     API_ACCESS_PENDING,
     API_ACCESS_POLL,
@@ -15,6 +17,7 @@ from .const import (
     API_ACCESS_RESPOND,
     API_ACCESS_REVOKE,
     API_COMPONENTS,
+    API_DISCOVERED,
     API_ENHANCED_PERMISSIONS,
     API_ENHANCED_PERMISSIONS_REVOKE,
     API_FLOORPLAN_ENTITIES,
@@ -175,6 +178,26 @@ class EntityCatalogUnavailable(Exception):
     /floorplan/: a server that offers deploys but predates the catalog answers
     404 here, and that must cost the catalog alone, never the deploys. Asked
     once per run.
+    """
+
+
+class DiscoveryUnavailable(Exception):
+    """Raised when this server does not take the discovered-devices report.
+
+    The same trap as every other *Unavailable error: a server predating the
+    feature answers 404 for /discovered while the installation is perfectly
+    healthy. Mapping that onto InstallationGoneError would re-enrol a working
+    installation once a minute, forever. Asked once per run.
+    """
+
+
+class AutomationsUnavailable(Exception):
+    """Raised when this server does not offer the managed-automations endpoints.
+
+    The same trap as every other *Unavailable error: a server predating the
+    feature answers 404 for both /automations paths while the installation is
+    perfectly healthy. Mapping that onto InstallationGoneError would re-enrol a
+    working installation once a minute, forever. Asked once per run.
     """
 
 
@@ -956,6 +979,65 @@ class HADispatchApiClient:
                     f"Server takes no device list at {response.url}"
                 )
             await self._raise_for_status(response, installation_scoped=False)
+
+    async def report_discovered(
+        self,
+        installation_id: str,
+        items: List[Dict[str, Any]],
+        truncated: bool = False,
+    ) -> None:
+        """Send what Home Assistant discovered but nobody set up (discovery.py).
+
+        A full snapshot, never a delta: the server replaces what it had, and
+        an empty list is a real report. The server answers 204. A 404 is
+        DiscoveryUnavailable -- the server predates the feature -- and never
+        InstallationGoneError.
+        """
+        url = self.server_url + API_DISCOVERED.format(installation_id=installation_id)
+        data: Dict[str, Any] = {"items": list(items), "truncated": bool(truncated)}
+        async with self.session.post(
+            url, json=data, headers=self._get_headers()
+        ) as response:
+            if response.status == 404:
+                raise DiscoveryUnavailable(
+                    f"Server takes no discovered-devices report at {response.url}"
+                )
+            await self._raise_for_status(response, installation_scoped=False)
+
+    # --- Managed automations ------------------------------------------------
+    #
+    # A 404 on either path means the server predates the feature, not that
+    # this installation has vanished -- see AutomationsUnavailable.
+
+    @staticmethod
+    async def _raise_for_automations_status(response) -> None:
+        if response.status == 404:
+            raise AutomationsUnavailable(
+                f"Server has no managed-automations endpoint at {response.url}"
+            )
+        await HADispatchApiClient._raise_for_status(
+            response, installation_scoped=False
+        )
+
+    async def fetch_automations(self, installation_id: str) -> Dict[str, Any]:
+        """The automations Dispatch wants in this house: ``{version, automations}``."""
+        url = self.server_url + API_AUTOMATIONS.format(installation_id=installation_id)
+        async with self.session.get(url, headers=self._get_headers()) as response:
+            await self._raise_for_automations_status(response)
+            payload = await response.json()
+            return payload if isinstance(payload, dict) else {}
+
+    async def report_automations_status(
+        self, installation_id: str, payload: Dict[str, Any]
+    ) -> None:
+        """What the house did with a desired version. The server answers 204."""
+        url = self.server_url + API_AUTOMATIONS_STATUS.format(
+            installation_id=installation_id
+        )
+        async with self.session.post(
+            url, json=payload, headers=self._get_headers()
+        ) as response:
+            await self._raise_for_automations_status(response)
 
     # --- Remote UI: the homeowner's own way in --------------------------------
     #

@@ -6,6 +6,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ---
 
+## [2026-12-16] — Client 1.14.0: managed automations, discovered devices
+
+### Added
+- `docs/technical/managed-automations.md`: desired state, the local refusal policy, the grant/include/merge order, status
+- `docs/technical/discovery-report.md`: sources, stable keys, wire, cadence
+
+### Changed
+- `docs/technical/api-reference.md`: endpoints 20-22 (`/discovered`, `/automations`, `/automations/status`)
+- `docs/INDEX.md`: the two new technical docs
+- `docs/user/updating.md`: 1.14.0 release notes
+- `CHANGELOG.md`: 1.14.0 entry
+- `CLAUDE.md`, `README.md`: version; `CLAUDE.md`: `discovery.py` and `automations.py` in the layout, their patterns, the new endpoints and 404 mappings, test count
+
+---
+
 ## [2026-12-12] — Client 1.13.0: device list, added devices, TV and light controls
 
 ### Changed
