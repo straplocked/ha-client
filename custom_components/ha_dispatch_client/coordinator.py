@@ -93,6 +93,10 @@ class HADispatchCoordinator(DataUpdateCoordinator):
         # it, so a coordinator built without one never polls for a deploy.
         self.floorplan = None
 
+        # The house's controllable devices, for Dispatch's room editor
+        # (catalog.py). Absent unless setup wires it.
+        self.entity_catalog = None
+
         # Backup reporting. Same arrangement: absent unless setup wires it.
         self.backups = None
 
@@ -181,6 +185,11 @@ class HADispatchCoordinator(DataUpdateCoordinator):
             # just as unable to raise.
             if self.floorplan is not None:
                 await self.floorplan.async_poll_pending()
+
+            # The device list rides the same cadence but is sent only when it
+            # changes (or every few hours); just as unable to raise.
+            if self.entity_catalog is not None:
+                await self.entity_catalog.async_tick()
 
             # Backups are found and reported in a background task (hashing an
             # archive can take a while), so this only decides whether one is due.

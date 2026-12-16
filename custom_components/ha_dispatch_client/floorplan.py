@@ -60,6 +60,8 @@ from .api_client import FloorplanUnavailable
 from .areas import annotate_areas, area_names, async_sync_areas, entity_areas
 from .const import (
     AREA_SYNC_DONE,
+    FLOORPLAN_ADDED_SLUG_PREFIX,
+    FLOORPLAN_VIA_ADDED,
     AREA_SYNC_MODES,
     AREA_SYNC_REFUSED,
     AREA_SYNC_REFUSED_NO_GRANT,
@@ -656,21 +658,109 @@ def async_plan_devices(
         planned.append(device)
 
     for slug, correction in corrections.items():
-        if slug not in seen_slugs:
-            _LOGGER.warning(
-                "Dropping the installer's correction for %s: this plan no longer "
-                "has that device",
-                slug,
-            )
-            dropped.append(
-                {
-                    "entity": slug,
-                    "why": FLOORPLAN_OVERRIDE_DROP_NO_DEVICE,
-                    "override": dict(correction),
-                }
-            )
+        if slug in seen_slugs:
+            continue
+        if slug.startswith(FLOORPLAN_ADDED_SLUG_PREFIX):
+            added = _added_device(hass, slug, correction, rooms_by_floor, dropped)
+            if added is not None:
+                planned.append(added)
+            continue
+        _LOGGER.warning(
+            "Dropping the installer's correction for %s: this plan no longer "
+            "has that device",
+            slug,
+        )
+        dropped.append(
+            {
+                "entity": slug,
+                "why": FLOORPLAN_OVERRIDE_DROP_NO_DEVICE,
+                "override": dict(correction),
+            }
+        )
 
     return planned, dropped
+
+
+_ENTITY_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
+
+_ADDED_ICON_BY_CLASS: Dict[Tuple[str, str], str] = {
+    ("media_player", "tv"): "mdi:television",
+    ("media_player", "receiver"): "mdi:audio-video",
+    ("media_player", "speaker"): "mdi:speaker",
+}
+
+_ADDED_ICON_BY_DOMAIN: Dict[str, str] = {
+    "scene": "mdi:palette",
+    "script": "mdi:script-text",
+    "remote": "mdi:remote",
+    "media_player": "mdi:television",
+}
+
+
+def _added_device(
+    hass: HomeAssistant,
+    slug: str,
+    correction: Dict[str, Any],
+    rooms_by_floor: Dict[str, Dict[frozenset, Dict[str, Any]]],
+    dropped: List[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """A device the estimate never listed, placed because a technician put it
+    in a room (FLOORPLAN_ADDED_SLUG_PREFIX). None, and added to `dropped`,
+    when its room is not on this plan or it names no entity.
+
+    The entity is the pin when there is one, else the slug's own suffix. It is
+    placed even when Home Assistant has no state for it yet -- a deploy can
+    land while an integration is still starting -- and the card then says
+    "not found", exactly as it does for a pinned estimate device.
+    """
+    entity_id = str(correction.get("bound_entity") or slug[len(FLOORPLAN_ADDED_SLUG_PREFIX):]).strip()
+    room = str(correction.get("room") or "").strip()
+    floor_key = str(correction.get("floor_key") or "").strip()
+    applied = dict(correction, was_room="", was_floor_key="")
+
+    if not _ENTITY_ID.match(entity_id):
+        _LOGGER.warning("Dropping added floorplan device %s: no entity to show", slug)
+        dropped.append({"entity": slug, "why": FLOORPLAN_OVERRIDE_DROP_NO_DEVICE, "override": applied})
+        return None
+    found = _find_room(rooms_by_floor, room, floor_key) if room else None
+    if found is None:
+        _LOGGER.warning(
+            "Dropping added floorplan device %s: this plan has no room called %s",
+            slug, room,
+        )
+        dropped.append({"entity": slug, "why": FLOORPLAN_OVERRIDE_DROP_NO_ROOM, "override": applied})
+        return None
+
+    found_floor, hotspot = found
+    domain = entity_id.split(".", 1)[0]
+    getter = getattr(hass.states, "get", None)
+    state = getter(entity_id) if getter is not None else None
+    attributes = dict(getattr(state, "attributes", {}) or {})
+    device: Dict[str, Any] = {
+        "entity": slug,
+        "label": str(getattr(state, "name", None) or entity_id),
+        "room": str(hotspot.get("name") or room),
+        "floor_key": found_floor,
+        "domain": domain,
+        "cls": "",
+    }
+    centroid = hotspot.get("centroid")
+    if isinstance(centroid, (list, tuple)) and len(centroid) >= 2:
+        device["xy_ft"] = [float(centroid[0]), float(centroid[1])]
+    icon = _ADDED_ICON_BY_CLASS.get(
+        (domain, str(attributes.get("device_class") or ""))
+    ) or _ADDED_ICON_BY_DOMAIN.get(domain)
+    device[_PLAN] = {
+        "bound": entity_id,
+        "matched": None,
+        "reason": FLOORPLAN_REASON_OVERRIDE_ENTITY,
+        "via": FLOORPLAN_VIA_ADDED,
+        "candidates": [],
+        "rejected": [],
+        "override": applied,
+        "icon": icon,
+    }
+    return device
 
 
 def _apply_override(
@@ -1397,7 +1487,7 @@ def build_room_plan_card(
         source_line = str(device.get("source_line") or "").strip()
         if source_line:
             control["name"] = source_line
-        icon = _domain_icon(device)
+        icon = (plan or {}).get("icon") or _domain_icon(device)
         if icon:
             control["icon"] = icon
         room_entry["entities"].append(control)

@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ---
 
+## [2026-12-12] — Client 1.13.0: device list, added devices, TV and light controls
+
+### Changed
+- `docs/user/updating.md`: 1.13.0 release notes
+- `CHANGELOG.md`: 1.13.0 entry
+- `CLAUDE.md`, `README.md`: version; `CLAUDE.md`: `catalog.py` in the layout, the device-list and added-device patterns, the new endpoint, test count
+
+---
+
 ## [2026-11-15] — Client 1.12.0: Home Assistant areas
 
 ### Changed

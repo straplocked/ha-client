@@ -85,6 +85,11 @@ API_FLOORPLAN_PENDING = "/api/v1/installations/{installation_id}/floorplan/pendi
 API_FLOORPLAN_REPORT = (
     "/api/v1/installations/{installation_id}/floorplan/{id}/report"
 )
+# The house's controllable devices, for Dispatch's room editor (catalog.py).
+# Under /floorplan/ but a 404 here is EntityCatalogUnavailable, never
+# FloorplanUnavailable: a server that takes deploys but predates the catalog
+# must not lose its deploys over it.
+API_FLOORPLAN_ENTITIES = "/api/v1/installations/{installation_id}/floorplan/entities"
 # Remote UI: the homeowner's own way in, through the Dispatch relay. A 404 on
 # any of these means the server predates the feature (RemoteUiUnavailable),
 # never that the installation is gone. 'enabled: false' is a 200.
@@ -606,6 +611,32 @@ FLOORPLAN_OVERRIDE_DROP_NO_ROOM = "unknown_room"
 FLOORPLAN_REASON_OVERRIDE_ENTITY = "override_entity"
 FLOORPLAN_REASON_OVERRIDE_ROOM = "override_room"
 FLOORPLAN_REASON_OVERRIDE_DROPPED = "override_dropped"
+
+# A device the estimate never listed -- a showroom TV, a Hue lamp -- that a
+# technician dragged into a room from the house's own device list. It rides
+# the existing corrections map under a reserved slug, "added:<entity id>",
+# with that entity pinned, so it gets the corrections' room lookup, their
+# survival across a redeploy and their "dropped" reporting for free. ha_map
+# slugs are dotted and never carry a colon, so the prefix cannot collide.
+# Its record's `via` is FLOORPLAN_VIA_ADDED, so the report can tell an added
+# device from a corrected estimate line.
+FLOORPLAN_ADDED_SLUG_PREFIX = "added:"
+FLOORPLAN_VIA_ADDED = "added"
+
+# The device list (catalog.py). Only what a room panel can show or drive;
+# sensors only of the kinds a room reads out. Sent when it changes and at
+# least every FLOORPLAN_CATALOG_REFRESH_SECONDS, never every 60 s poll.
+FLOORPLAN_CATALOG_DOMAINS: tuple[str, ...] = (
+    "light", "switch", "fan", "cover", "lock", "climate", "water_heater",
+    "media_player", "remote", "scene", "script", "input_boolean", "humidifier",
+    "siren", "alarm_control_panel", "camera", "vacuum", "valve",
+)
+FLOORPLAN_CATALOG_SENSOR_CLASSES: dict[str, tuple[str, ...]] = {
+    "sensor": ("temperature", "humidity", "illuminance", "carbon_dioxide", "pm25"),
+    "binary_sensor": ("motion", "occupancy", "presence", "door", "window", "opening"),
+}
+FLOORPLAN_CATALOG_LIMIT = 2000
+FLOORPLAN_CATALOG_REFRESH_SECONDS = 6 * 60 * 60
 
 # The room-first Lovelace card, which is the primary UI metaphor of the whole
 # product: a floor's plan is drawn as tappable rooms, and tapping one opens a

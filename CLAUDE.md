@@ -5,7 +5,7 @@
 Home Assistant custom integration that connects to a centralized **HA Dispatch server** (Laravel 12 + Filament 4) for monitoring, metrics collection, and alert management across multiple HA instances.
 
 - **Domain:** `ha_dispatch_client`
-- **Version:** 1.12.0 (tracked in `VERSION` file and `manifest.json`)
+- **Version:** 1.13.0 (tracked in `VERSION` file and `manifest.json`)
 - **Language:** Python 3 (async-first)
 - **Framework:** Home Assistant Custom Integration (HACS-compatible, `hacs.json` at root)
 - **Dependencies:** `psutil>=5.9.0` declared; `aiohttp` and `cryptography` come with Home Assistant and hassfest forbids declaring them
@@ -37,6 +37,7 @@ custom_components/ha_dispatch_client/
 ├── repairs.py        # Approve/Deny dialog and the end-access off-switch
 ├── floorplan.py      # HADispatchFloorplan - plan assets -> the room-first "Home 3D" dashboard
 ├── areas.py          # The house's HA areas: each entity's area for the report, and filing a plan's devices into them
+├── catalog.py        # HADispatchEntityCatalog - the house's controllable devices, for Dispatch's room editor
 ├── www/
 │   └── ayvra-room-plan.js  # <ayvra-room-plan> - the room-first custom Lovelace card
 ├── brand/            # icon.png (256) + icon@2x.png (512): the catalog's brands check, served by HA 2026.3+
@@ -160,6 +161,20 @@ archive, `generate_signing_key.py` creates the Ed25519 keypair.
   notification. It runs after the dashboard is written, so a refused or
   failed sync never costs the dashboard. `areas.py`, `tests/test_areas.py`.
 
+- **Any device can go in a room, through the corrections map:** the estimate
+  lists what was priced, not what the house has (a showroom's TVs, a Hue
+  lamp), so `catalog.py` sends Dispatch every entity a room panel can show or
+  drive -- a full snapshot, on change and at least every six hours, never on
+  the 60 s poll; a 404 there is `EntityCatalogUnavailable` and must never
+  stop floor plan deploys. A device dragged into a room comes back as a
+  correction under the reserved slug **`added:<entity id>`** (ha_map slugs
+  never carry a colon), and `async_plan_devices` turns one the manifest does
+  not have into a device in that room instead of dropping it -- same room
+  lookup, same redeploy survival, same "dropped" report, record `via: added`.
+  The card's rows follow what the entity supports: a media player's
+  `supported_features` bits, a light's `supported_color_modes`; a swatch is
+  the one colour set inline (it is data), never in `STYLES`.
+
 - **Consent-gated remote access:** `remote_access.py` owns consent and session state, `tunnel.py` owns transport, `repairs.py` owns the dialogs. Neither enforces scope -- the server authorises every relayed request before it is queued. What the client adds is a local credential and a local refusal policy. Relayed requests run as a Home Assistant **system user** minted through `hass.auth`: read-only group for `diagnostic`, admin group for `maintenance`/`full`, and **nothing at all** for a session with no consent on record. Both users are created lazily. `scope_description` from the server is shown **verbatim** -- it is written for a homeowner on purpose. **Standing scopes** (`enhanced_permissions`, `remote_ui` -- `ACCESS_STANDING_SCOPES`) are a yes that stays on until the homeowner turns it off: the prompt says "Until you turn it off.", never the request's `duration_minutes`, and a grant of one is **never recorded as a live session** (the server relays nothing under it, and a live entry would let the tunnel mint an admin credential for it). Approving in HA is the primary answer and grants on the server exactly as the consent page does; the consent link appears only in the homeowner's own notification. Full design: `docs/technical/remote-access.md`. A `screen` session (Remote Screen) carries the frontend itself to a headless browser on the Dispatch side: its own local policy (no `/auth`, no raw socket, writes only to `/api`), the admin user, and `screen.py` swapping our token into the browser's WebSocket `auth` frame so a real credential never leaves the house.
 
 - **Onboarding is a pairing code, and the code is never kept:** the config
@@ -252,6 +267,7 @@ All under `/api/v1/installations/`:
 - `POST .../{id}/components` - Report the full component inventory (snapshot, not a delta)
 - `POST .../{id}/client-update` - Report a self-update outcome (started/success/failed)
 - `POST .../{id}/backups/batch` - Report finished backups, oldest first (once each)
+- `POST .../{id}/floorplan/entities` - The house's controllable devices (snapshot; 404 = `EntityCatalogUnavailable`)
 - `GET  .../{id}/access/pending` - Remote access requests awaiting the customer
 - `POST .../{id}/access/{session}/respond` - Report grant/deny
 - `POST .../{id}/access/{session}/revoke` - End a live session
@@ -358,7 +374,7 @@ way a Core-only install does. Add to that conftest when new HA imports appear.
 python3 -m pytest tests/ -q
 ```
 
-That currently prints `583 passed, 131 subtests passed`. Two standing limits on
+That currently prints `606 passed, 131 subtests passed`. Two standing limits on
 what that number means, both of which have caught people out:
 
 - **`__init__.py` is exercised by no test at all.** `voluptuous` is not

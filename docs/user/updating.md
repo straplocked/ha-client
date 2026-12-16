@@ -169,6 +169,17 @@ See [Recovering by hand](#recovering-by-hand) above.
 
 ## Release notes
 
+### 1.13.0 — TVs, Hue lights, and any device in any room
+
+**For homeowners.** The room panels on your Home 3D dashboard now control a
+TV properly: power, volume, mute, play/pause and switching inputs. Lights you
+can dim get a brightness slider; colour bulbs such as Philips Hue also get
+warm-to-cool and a row of colours. Scenes get a one-tap Activate button.
+
+**For installers.** The room editor now lists every device the house can
+control, not only the ones on the estimate, so you can drag a TV, a Hue lamp
+or a Hue scene into a room. Redeploy to send it to the house.
+
 ### 1.12.0 — Rooms and Home Assistant areas
 
 **For homeowners.** When your installer updates your Home 3D dashboard, they
