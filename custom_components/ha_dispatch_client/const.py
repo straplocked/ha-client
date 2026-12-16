@@ -107,6 +107,10 @@ API_ENHANCED_PERMISSIONS = (
 API_ENHANCED_PERMISSIONS_REVOKE = (
     "/api/v1/installations/{installation_id}/enhanced-permissions/revoke"
 )
+# What Home Assistant found on the network but nobody set up (discovery.py).
+# Report only. A 404 means the server predates the feature
+# (DiscoveryUnavailable), never that the installation is gone.
+API_DISCOVERED = "/api/v1/installations/{installation_id}/discovered"
 
 # --- Component inventory ----------------------------------------------------
 # Full design: docs/technical/component-inventory.md
@@ -837,3 +841,23 @@ ENHANCED_NOTIFICATION_ID = "enhanced_permissions_on"
 # The last grant_id announced, so a restart does not tell the homeowner twice.
 ENHANCED_STORAGE_KEY = "ha_dispatch_client.enhanced_permissions"
 ENHANCED_STORAGE_VERSION = 1
+
+# --- Discovered devices (discovery.py) --------------------------------------
+# Full design: docs/technical/discovery-report.md.
+
+# The flow sources that mean "Home Assistant found this by itself". A flow a
+# person started (user, reauth, reconfigure, import, ...) is never reported.
+DISCOVERY_SOURCES: frozenset = frozenset({
+    "zeroconf", "ssdp", "dhcp", "homekit", "bluetooth", "usb", "mqtt",
+    "hassio", "integration_discovery", "discovery",
+})
+# A config entry someone pressed Ignore on; reported with ignored: true.
+DISCOVERY_SOURCE_IGNORE = "ignore"
+# Cap on one report; beyond it the report says truncated: true.
+DISCOVERY_LIMIT = 200
+# Sent when the list changes, and at least this often even when it does not.
+DISCOVERY_REFRESH_SECONDS = 6 * 60 * 60
+# The server's column widths (key <= 191, name/host <= 255, domain <= 64).
+DISCOVERY_KEY_MAX = 191
+DISCOVERY_TEXT_MAX = 255
+DISCOVERY_DOMAIN_MAX = 64

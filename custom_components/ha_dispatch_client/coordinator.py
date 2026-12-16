@@ -97,6 +97,10 @@ class HADispatchCoordinator(DataUpdateCoordinator):
         # (catalog.py). Absent unless setup wires it.
         self.entity_catalog = None
 
+        # What Home Assistant discovered but nobody set up (discovery.py).
+        # Report only. Absent unless setup wires it.
+        self.discovery = None
+
         # Backup reporting. Same arrangement: absent unless setup wires it.
         self.backups = None
 
@@ -190,6 +194,11 @@ class HADispatchCoordinator(DataUpdateCoordinator):
             # changes (or every few hours); just as unable to raise.
             if self.entity_catalog is not None:
                 await self.entity_catalog.async_tick()
+
+            # Discovered devices: the same rule as the device list -- sent
+            # only when the list changes (or every few hours), unable to raise.
+            if self.discovery is not None:
+                await self.discovery.async_tick()
 
             # Backups are found and reported in a background task (hashing an
             # archive can take a while), so this only decides whether one is due.
