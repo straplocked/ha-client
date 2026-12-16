@@ -1064,10 +1064,74 @@ in-app revoke. Full design:
 
 ---
 
+## Endpoint 20: Report Discovered Devices
+
+**Method**: `POST`
+**Path**: `/v1/installations/{id}/discovered`
+
+What Home Assistant found on the network but nobody set up. Report only.
+
+```json
+{"items": [{"key": "hue:001788fffe4b1234", "domain": "hue", "source": "zeroconf",
+            "name": "Hue Bridge 4B1234", "host": "192.168.10.23", "ignored": false}],
+ "truncated": false}
+```
+
+Answers `204`. A full snapshot every time (an empty `items` is a real report),
+cut at 200 with `truncated: true`; sent when it changes and at least every
+6 hours. A **404** means the server predates the feature --
+`DiscoveryUnavailable`, asked once per run, **never** `InstallationGoneError`.
+Full design: [Discovery Report](discovery-report.md).
+
+---
+
+## Endpoints 21-22: Managed Automations
+
+Both installation-scoped with the bearer token. A **404 on either** means the
+server predates the feature -- `AutomationsUnavailable`, asked once per run,
+**never** `InstallationGoneError`. A 401 is still an auth error.
+
+### Endpoint 21: Desired State
+
+**Method**: `GET`
+**Path**: `/v1/installations/{id}/automations`
+
+```json
+{"version": "3f9a...",
+ "automations": [{"id": "ha_dispatch_12", "alias": "Open and close",
+   "description": "Managed by HA Dispatch. Changes made here are replaced on the next sync.",
+   "mode": "single", "triggers": [...], "conditions": [...], "actions": [...]}]}
+```
+
+Polled every coordinator cycle. `version` is the sha256 of the canonical JSON
+of `automations`; a disabled template is absent and is removed from the
+house. Each automation passes the client's local refusal policy before it is
+written -- see [Managed Automations](managed-automations.md).
+
+### Endpoint 22: Report Status
+
+**Method**: `POST`
+**Path**: `/v1/installations/{id}/automations/status`
+
+```json
+{"version": "3f9a...", "state": "applied", "reason": null,
+ "applied": ["ha_dispatch_12"],
+ "rejected": {"ha_dispatch_13": "action_not_allowed:shell_command.run"},
+ "checked_at": "2026-12-17T03:00:00Z"}
+```
+
+Answers `204`. `state` is `applied`, `refused` (`reason: enhanced_permissions`),
+`unsupported` (`reason: no_automations_yaml`) or `failed` (a short code).
+Sent when the version or state changes and at least every 6 hours.
+
+---
+
 ## Related Documentation
 
 - [Component Inventory](component-inventory.md) for what is reported, from where, and on what cadence
 - [Backup Reporting](backup-reporting.md) for which backups are reported, under which slug, and how they are hashed
+- [Discovery Report](discovery-report.md) for what discovered devices are reported and how their keys stay stable
+- [Managed Automations](managed-automations.md) for the local refusal policy and how automations.yaml is merged
 - [Remote Access](remote-access.md) for consent, the tunnel, and the local credential model
 - [Self-Update](self-update.md) for the update trust model, signing, and rollout design
 - [Authentication & Security](dev-guide/authentication.md) for token generation and request authentication

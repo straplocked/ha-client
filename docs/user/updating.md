@@ -169,6 +169,21 @@ See [Recovering by hand](#recovering-by-hand) above.
 
 ## Release notes
 
+### 1.14.0 — Automations from your installer, and devices waiting to be set up
+
+**For homeowners.** With hands-off configuration on, your installer can set
+up simple automations for you -- open and close at set times, lights at
+sunset, a scene at a time of day. They appear in Settings -> Automations with
+"Managed by HA Dispatch" in the description; you can edit them there, and a
+change from your installer later replaces your edit. Your own automations are
+never touched. Without hands-off configuration nothing is written.
+
+**For installers.** The house now tells Dispatch what Home Assistant found on
+the network but nobody has set up (a Hue bridge, a TV), including anything
+ignored. Setting those up still happens on site. Automations you create in
+Dispatch are written into the house once it runs 1.14.0; the house reports
+each one as applied, refused (with why), or not supported.
+
 ### 1.13.0 — TVs, Hue lights, and any device in any room
 
 **For homeowners.** The room panels on your Home 3D dashboard now control a
