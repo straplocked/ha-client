@@ -17,6 +17,7 @@ from .const import (
 )
 from .api_client import HADispatchApiClient
 from .coordinator import HADispatchCoordinator
+from .automations import HADispatchAutomations
 from .backups import HADispatchBackups
 from .catalog import HADispatchEntityCatalog
 from .discovery import HADispatchDiscovery
@@ -678,6 +679,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     enhanced_permissions = HADispatchEnhancedPermissions(hass, coordinator)
     coordinator.enhanced_permissions = enhanced_permissions
     await enhanced_permissions.async_load()
+
+    # Managed automations: Dispatch's templates, written into the house's own
+    # automations.yaml -- only under the grant, only ids ha_dispatch_*, and
+    # only what the local refusal policy lets through. Loaded first so a
+    # restart is not taken for a new version.
+    automations = HADispatchAutomations(hass, coordinator)
+    coordinator.automations = automations
+    await automations.async_load()
 
     # Fetch initial data
     await coordinator.async_config_entry_first_refresh()

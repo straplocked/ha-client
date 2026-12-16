@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from .const import (
     API_ACCESS_EXCHANGE,
     API_ACCESS_FRAMES,
+    API_AUTOMATIONS,
+    API_AUTOMATIONS_STATUS,
     API_SCREEN_DEVICES,
     API_ACCESS_PENDING,
     API_ACCESS_POLL,
@@ -186,6 +188,16 @@ class DiscoveryUnavailable(Exception):
     feature answers 404 for /discovered while the installation is perfectly
     healthy. Mapping that onto InstallationGoneError would re-enrol a working
     installation once a minute, forever. Asked once per run.
+    """
+
+
+class AutomationsUnavailable(Exception):
+    """Raised when this server does not offer the managed-automations endpoints.
+
+    The same trap as every other *Unavailable error: a server predating the
+    feature answers 404 for both /automations paths while the installation is
+    perfectly healthy. Mapping that onto InstallationGoneError would re-enrol a
+    working installation once a minute, forever. Asked once per run.
     """
 
 
@@ -991,6 +1003,41 @@ class HADispatchApiClient:
                     f"Server takes no discovered-devices report at {response.url}"
                 )
             await self._raise_for_status(response, installation_scoped=False)
+
+    # --- Managed automations ------------------------------------------------
+    #
+    # A 404 on either path means the server predates the feature, not that
+    # this installation has vanished -- see AutomationsUnavailable.
+
+    @staticmethod
+    async def _raise_for_automations_status(response) -> None:
+        if response.status == 404:
+            raise AutomationsUnavailable(
+                f"Server has no managed-automations endpoint at {response.url}"
+            )
+        await HADispatchApiClient._raise_for_status(
+            response, installation_scoped=False
+        )
+
+    async def fetch_automations(self, installation_id: str) -> Dict[str, Any]:
+        """The automations Dispatch wants in this house: ``{version, automations}``."""
+        url = self.server_url + API_AUTOMATIONS.format(installation_id=installation_id)
+        async with self.session.get(url, headers=self._get_headers()) as response:
+            await self._raise_for_automations_status(response)
+            payload = await response.json()
+            return payload if isinstance(payload, dict) else {}
+
+    async def report_automations_status(
+        self, installation_id: str, payload: Dict[str, Any]
+    ) -> None:
+        """What the house did with a desired version. The server answers 204."""
+        url = self.server_url + API_AUTOMATIONS_STATUS.format(
+            installation_id=installation_id
+        )
+        async with self.session.post(
+            url, json=payload, headers=self._get_headers()
+        ) as response:
+            await self._raise_for_automations_status(response)
 
     # --- Remote UI: the homeowner's own way in --------------------------------
     #

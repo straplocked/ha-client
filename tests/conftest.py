@@ -401,5 +401,21 @@ def install_stubs() -> None:
     )
     util.dt = dt_module
 
+    # Home Assistant's YAML dumper (homeassistant/util/yaml/dumper.py): a safe
+    # dumper, block style, unicode kept, keys in insertion order. PyYAML is a
+    # Home Assistant core requirement, so it is here for the real thing too.
+    yaml_module = _module("homeassistant.util.yaml")
+
+    def _dump(data):
+        import yaml
+
+        return yaml.dump(
+            data, Dumper=yaml.SafeDumper, default_flow_style=False,
+            allow_unicode=True, sort_keys=False,
+        )
+
+    _set_missing(yaml_module, dump=_dump)
+    util.yaml = yaml_module
+
 
 install_stubs()
