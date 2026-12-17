@@ -458,6 +458,43 @@ def read_managed_ids(path: Path) -> Optional[List[str]]:
 # --- the poller --------------------------------------------------------------
 
 
+
+def prune_stale_entities(hass: HomeAssistant, keep: List[str]) -> List[str]:
+    """Remove the entity-registry rows of managed automations no longer in
+    automations.yaml, and return the entity ids removed.
+
+    Home Assistant's own editor does this when it deletes an automation. A
+    reload alone leaves the row behind, restored as an ``unavailable``
+    automation that the health report then flags -- so a removal from
+    Dispatch would show up as a fault in the house. Only rows this client
+    owns are touched: platform ``automation`` and a unique id matching
+    AUTOMATION_ID_PATTERN. Best-effort: a registry that cannot be read
+    removes nothing.
+    """
+    try:
+        from homeassistant.helpers import entity_registry
+        registry = entity_registry.async_get(hass)
+        entries = list((getattr(registry, "entities", {}) or {}).values())
+    except Exception as err:  # noqa: BLE001 - never costs the apply
+        _LOGGER.debug("Could not read the entity registry: %s", err)
+        return []
+    keep_set = set(keep)
+    removed: List[str] = []
+    for entry in entries:
+        unique_id = getattr(entry, "unique_id", None)
+        if getattr(entry, "platform", None) != "automation":
+            continue
+        if not isinstance(unique_id, str) or not re.match(AUTOMATION_ID_PATTERN, unique_id):
+            continue
+        if unique_id in keep_set:
+            continue
+        try:
+            registry.async_remove(entry.entity_id)
+            removed.append(entry.entity_id)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Could not remove %s: %s", getattr(entry, "entity_id", "?"), err)
+    return removed
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -618,6 +655,11 @@ class HADispatchAutomations:
                 return self._status(version, AUTOMATION_STATE_FAILED, "reload_failed",
                                     ids, rejected)
             self._reload_owed = False
+
+        removed = prune_stale_entities(self.hass, ids)
+        if removed:
+            _LOGGER.info("Removed %d retired managed automation(s) from the registry: %s",
+                         len(removed), removed)
 
         if rejected:
             _LOGGER.warning("Refused %d managed automation(s): %s", len(rejected), rejected)

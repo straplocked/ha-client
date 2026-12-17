@@ -6,7 +6,7 @@ config; this client writes them into the house's own `automations.yaml`, so
 they appear in Settings -> Automations and can be edited there like any other.
 
 Module: `custom_components/ha_dispatch_client/automations.py`
-(`HADispatchAutomations`). Built in 1.14.0. Tests: `tests/test_automations.py`.
+(`HADispatchAutomations`). Built in 1.14.0; 1.14.1 removes a retired automation's entity-registry row (as HA's editor does), so a removal is never reported as an unavailable automation. Tests: `tests/test_automations.py`.
 
 The client is not a dumb writer. It is the last check between a server and
 the homeowner's house, and everything below is enforced here whatever the

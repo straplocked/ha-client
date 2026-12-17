@@ -785,3 +785,77 @@ class WiringTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- retired automations leave no entity behind --------------------------------
+
+
+class _Entry:
+    def __init__(self, entity_id, platform, unique_id):
+        self.entity_id = entity_id
+        self.platform = platform
+        self.unique_id = unique_id
+
+
+class _Registry:
+    def __init__(self, entries):
+        self.entities = {e.entity_id: e for e in entries}
+        self.removed = []
+
+    def async_remove(self, entity_id):
+        self.removed.append(entity_id)
+        self.entities.pop(entity_id, None)
+
+
+class RegistryCleanupTest(_Base):
+    """A reload alone leaves a removed automation's registry row behind,
+    restored as `unavailable` -- the house then reports a fault for an
+    automation Dispatch deliberately removed. HA's own editor deletes the
+    row; so must we, and only ours."""
+
+    def setUp(self):
+        super().setUp()
+        import types
+        self.registry = _Registry([
+            _Entry("automation.retired", "automation", "ha_dispatch_99"),   # ours, gone
+            _Entry("automation.sunset", "automation", "ha_dispatch_14"),    # ours, kept
+            _Entry("automation.porch", "automation", "1700000000001"),      # homeowner's
+            _Entry("sensor.lookalike", "template", "ha_dispatch_5"),        # not an automation
+        ])
+        registry = self.registry
+        module = types.ModuleType("homeassistant.helpers.entity_registry")
+        module.async_get = lambda hass: registry
+        helpers = sys.modules["homeassistant.helpers"]
+        previous = getattr(helpers, "entity_registry", None)
+        saved = sys.modules.get("homeassistant.helpers.entity_registry")
+        sys.modules["homeassistant.helpers.entity_registry"] = module
+        helpers.entity_registry = module
+
+        def restore():
+            if saved is None:
+                sys.modules.pop("homeassistant.helpers.entity_registry", None)
+            else:
+                sys.modules["homeassistant.helpers.entity_registry"] = saved
+            if previous is None:
+                if hasattr(helpers, "entity_registry"):
+                    delattr(helpers, "entity_registry")
+            else:
+                helpers.entity_registry = previous
+
+        self.addCleanup(restore)
+
+    def test_only_our_retired_automation_is_removed_from_the_registry(self):
+        self._files()
+        manager = self._manager([SUNSET])
+        _run(manager.async_poll())
+        self.assertEqual(self.registry.removed, ["automation.retired"])
+        self.assertEqual(
+            sorted(self.registry.entities),
+            ["automation.porch", "automation.sunset", "sensor.lookalike"],
+        )
+
+    def test_without_the_grant_the_registry_is_not_touched(self):
+        self._files()
+        manager = self._manager([SUNSET], granted=False)
+        _run(manager.async_poll())
+        self.assertEqual(self.registry.removed, [])
