@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ---
 
+## [2026-12-16] — Marketplace submission made
+
+### Changed
+- `docs/technical/marketplace-submission.md`: a status table at the top (steps a-f done, the catalog pull request hacs/default#16596 open with its checks green, step g waiting on the merge); the validation is recorded as run and green instead of "never run"; the release example uses `v$(cat VERSION)` instead of `v1.10.0`; the pull request body is the catalog template's own text as submitted
+
+---
+
 ## [2026-12-16] — Client 1.14.0: managed automations, discovered devices
 
 ### Added

@@ -4,9 +4,22 @@ What it takes to get HA Dispatch Client into the Home Assistant Marketplace
 catalog (the former HACS default list), what this repository already does
 about it, and the steps that are **yours to do by hand**.
 
-Nothing in this document has been done. Every outward-facing step below
-(repository settings, a release, a pull request to another repository) is a
-decision for the owner.
+**Status (2026-12-16): submitted, waiting on the catalog's maintainers.**
+Steps a-f of section 3 are done; step g waits on the merge.
+
+| Step | State | Record |
+|---|---|---|
+| a. Repository settings | done | description, topics `home-assistant`, `hacs`, `homeassistant-integration`, `custom-component`; issues on; licence detected as `mit` |
+| b. Work on `main` | done | the integration, `hacs.json` and the validation workflow are on `main` |
+| c. Validation run by hand | done, green | [run 49959849200](https://github.com/straplocked/ha-client/actions/runs/49959849200) on `main`: HACS action 10/10 checks with no `ignore:` key, hassfest 0 invalid integrations |
+| d. Brands | done, nothing to submit | the HACS `brands` check passed on the `brand/` folder |
+| e. Full release | done | [v1.14.1](https://github.com/straplocked/ha-client/releases/tag/v1.14.1) with `ha_dispatch_client.zip`, `.zip.sha256`, `.zip.sig` |
+| f. `hacs/default` pull request | open, all 14 checks green | [hacs/default#16596](https://github.com/hacs/default/pull/16596), from the fork `straplocked/default`, branch `add-straplocked-ha-client` |
+| g. After it merges | waiting | a maintainer merges; this can take months. Do not request reviews |
+
+Every outward-facing step (repository settings, a release, a pull request to
+another repository) was and remains a decision for the owner. Section 3 is
+kept as the procedure, for a resubmission or for another repository.
 
 ---
 
@@ -26,7 +39,8 @@ decision for the owner.
 Gaps in what could be read, so check them on the day: the exact text of the
 "coming from HACS" publishing section of the Marketplace documentation was
 not retrievable, and the release post says little about publishing. The
-`hacs/default` PR template was read as a summary, not verbatim (section 4).
+`hacs/default` PR template was read verbatim on 2026-12-16 and is what
+section 3f now quotes.
 
 ---
 
@@ -49,13 +63,12 @@ and where the update-entity install path the client uses has been stable since
 2024.11. It was chosen from reading the code, not from running the client on
 older versions: nobody has, so say so if a house on 2024.x reports a problem.
 
-Not done here, because nothing can run it: neither hassfest nor the HACS
-action has been run against this tree. Home Assistant is not installed in the
-development environment. The first real run is the first `workflow_dispatch`
-(step 3 below), and it is the real check. Two things most likely to need a
-look: hassfest reading `marketplace` under `after_dependencies` (it is a
-core integration from 2026.11, and the hassfest image follows Core), and the
-HACS `brands` check reading the `brand/` folder.
+Neither check can run in the development environment (Home Assistant is
+not installed there), so the workflow is the only real check. It has passed
+on every pull request and push to `main` since it was added, and by hand on
+2026-12-16 (section 3c). The two things that were expected to need a look
+both passed: hassfest accepts `marketplace` under `after_dependencies`, and
+the HACS `brands` check accepts the `brand/` folder.
 
 ---
 
@@ -107,14 +120,14 @@ tooling, which signs the archive with the key you hold:
 
 ```bash
 git switch main && git pull
-git tag v1.10.0 && git push origin v1.10.0
+git tag "v$(cat VERSION)" && git push origin "v$(cat VERSION)"
 ./scripts/release.sh --key hadc-signing.key --key-id hadc-2026-01 --publish
 ```
 
 Check that the release shows `ha_dispatch_client.zip`, `.zip.sha256` and
-`.zip.sig`. The tag must equal `v` plus `VERSION` (`v1.10.0`), which is
-also the `manifest.json` version. Run the validation again afterwards; the
-HACS action reads the latest release.
+`.zip.sig`. The tag must equal `v` plus `VERSION` (for example `v1.14.1`),
+which is also the `manifest.json` version. Run the validation again
+afterwards; the HACS action reads the latest release.
 
 ### f. The pull request to `hacs/default`
 
@@ -132,38 +145,38 @@ HACS action reads the latest release.
 
 Title: `Add straplocked/ha-client`
 
-Body (the template's own checklist and links are what it asks for; keep the
-template's wording where it differs from this and paste the answers below
-into its fields):
+Body: the template's own text, with its boxes ticked only where true and its
+three links filled in (hacs/default#16596 was opened with this text and the
+real job URLs):
 
 ```text
-Repository: https://github.com/straplocked/ha-client
-Category: integration
+## Checklist
 
-Checklist
-- [x] I read the publishing documentation.
-- [x] The HACS action is added to the repository and passes, with no ignore key.
-- [x] The hassfest action is added to the repository and passes.
-- [x] A full release was created after the validation actions succeeded.
+- [x] I've read the publishing documentation.
+- [x] I've added the HACS action to my repository.
+- [x] (For integrations only) I've added the hassfest action to my repository.
+- [x] The actions are passing without any disabled checks in my repository.
+- [x] I've added a link to the action run on my repository below in the links section.
+- [x] I've created a new release of the repository after the validation actions were run successfully.
 
-Links
-- Release: https://github.com/straplocked/ha-client/releases/tag/v1.10.0
-- HACS action run: <URL of the green "HACS validation" run>
-- Hassfest run: <URL of the green "Hassfest" run>
+## Links
 
-Notes for the reviewer
-- Brand images ship in custom_components/ha_dispatch_client/brand/
-  (Home Assistant 2026.3 and later), so there is no brands-repository entry.
-- The integration's domain is ha_dispatch_client; it does not override or
-  test any core integration.
-- Release archives are Ed25519-signed and the integration verifies them
-  against a key built into it before installing a self-update. The README
-  explains how that coexists with installing from the catalog.
+Link to current release: <https://github.com/straplocked/ha-client/releases/tag/v1.14.1>
+Link to successful HACS action (without the `ignore` key): <URL of the HACS validation job>
+Link to successful hassfest action (if integration): <URL of the Hassfest job>
+
+Brand images ship inside the integration (`custom_components/ha_dispatch_client/brand/`),
+so there is no brands-repository entry.
 ```
 
-Replace the two `<URL ...>` placeholders with the real run links, and the
-release link if the tag differs. Do not tick a box that is not true: a
+(The template's checklist items carry links to the publishing documentation;
+keep them as the template has them.) Do not tick a box that is not true: a
 misrepresented statement closes the PR without notice.
+
+The catalog's own checks then run on the PR (sorted, JSON schema, owner,
+releases, core-domain conflict, HACS action, hassfest and others). A run on
+the draft is cancelled when the PR is marked ready and shows as failed; the
+run that replaces it is the one that counts.
 
 ### g. After it merges
 
