@@ -2,6 +2,16 @@
 
 All notable changes to HA Dispatch Client will be documented in this file.
 
+## [1.14.1] - 2026-12-17
+
+### Fixed
+- Removing a managed automation now also removes its entity-registry row, as
+  Home Assistant's own editor does. A reload alone left it restored as an
+  `unavailable` automation, which the health report then raised as a fault
+  for an automation Dispatch had removed on purpose. Each apply also sweeps
+  rows left by 1.14.0. Only `automation` rows with a `ha_dispatch_<n>` unique
+  id are touched.
+
 ## [1.14.0] - 2026-12-16
 
 ### Added -- automations from Dispatch, and what is waiting on the network

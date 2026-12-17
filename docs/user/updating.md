@@ -169,6 +169,11 @@ See [Recovering by hand](#recovering-by-hand) above.
 
 ## Release notes
 
+### 1.14.1 — Removed automations leave nothing behind
+
+When your installer removes an automation they set up, it now disappears
+from Home Assistant completely. Before, it stayed listed as "unavailable".
+
 ### 1.14.0 — Automations from your installer, and devices waiting to be set up
 
 **For homeowners.** With hands-off configuration on, your installer can set
